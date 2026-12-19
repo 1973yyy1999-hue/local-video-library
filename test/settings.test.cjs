@@ -15,3 +15,11 @@ test('settings validates booleans, paths, enum values and volume', () => {
   assert.equal(value.autoScan, false); assert.equal(value.playerPath, ''); assert.equal(value.cacheDirectory, undefined);
   assert.equal(value.concurrency, 1); assert.equal(value.theme, 'system'); assert.equal(value.volume, 1); assert.equal(value.muted, false);
 });
+
+test('partial UI settings preserve omitted values and native picker paths', () => {
+  const current = validate({ theme: 'dark', volume: 0.25, cacheLimitMB: 128, playerPath: path.resolve('player') });
+  const next = validate({ cacheLimitMB: 512, volume: -1, playerPath: path.resolve('other'), cacheDirectory: os.tmpdir() }, current, false);
+  assert.deepEqual(next, { ...current, cacheLimitMB: 512 });
+  assert.equal(current.cacheLimitMB, 128);
+  assert.equal(validate({ cacheDirectory: os.tmpdir() }, next, true).cacheDirectory, os.tmpdir());
+});

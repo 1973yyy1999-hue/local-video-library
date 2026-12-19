@@ -2,10 +2,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Store } = require('./store.cjs');
-const { contentKey, uniqueMoves } = require('./identity.cjs');
+const { contentKey, uniqueMoves, hasUserData } = require('./identity.cjs');
 
 const EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.ogv', '.3gp']);
 const idFor = value => crypto.createHash('sha256').update(value).digest('hex').slice(0, 32);
+const newId = () => crypto.randomBytes(16).toString('hex');
 const inside = (root, file) => { const rel = path.relative(root, file); return rel === '' || (!rel.startsWith(`..${path.sep}`) && rel !== '..' && !path.isAbsolute(rel)); };
 
 class Library {
@@ -18,6 +19,7 @@ class Library {
     this.store.getState = () => this.state;
     this.byId = new Map();
     this.byPath = new Map();
+    this.pendingEdits = new Map();
     this.playing = false;
     this.scanning = false;
     this.cancelled = false;
@@ -42,7 +44,27 @@ class Library {
       await fs.writeFile(path.join(this.directory, `invalid-records-${Date.now()}.json`), JSON.stringify(invalid));
       this.recovery += ` 已隔离 ${invalid.length} 条无效记录。`;
     }
+    if (new Set(this.state.roots.map(root => root.id)).size !== this.state.roots.length) {
+      await this.store.captureHistory(() => this.state, true);
+      this.repairRootIds();
+      await this.save();
+      this.recovery += ' 已备份索引并修复重复的来源编号。';
+    }
     this.reindex();
+  }
+  repairRootIds() {
+    // Older versions kept the hash of the original path after a relocation.
+    const seen = new Set();
+    for (const root of this.state.roots) {
+      if (seen.has(root.id)) root.id = newId();
+      seen.add(root.id);
+    }
+    this.assignRoots();
+    for (const video of this.state.excludedVideos || []) {
+      if (typeof video.path !== 'string') continue;
+      const root = this.state.roots.find(item => inside(item.path, video.path));
+      if (root) video.rootId = root.id;
+    }
   }
   reindex() {
     this.byId = new Map(this.state.videos.map(video => [video.id, video])); this.byPath = new Map();
@@ -66,7 +88,7 @@ class Library {
     if (!(await fs.stat(full)).isDirectory()) throw new Error('请选择文件夹');
     if (this.state.roots.some(root => inside(root.path, full))) return { added: false, message: '这个文件夹已经包含在现有视频库中' };
     this.state.roots = this.state.roots.filter(root => !inside(full, root.path));
-    this.state.roots.push({ id: idFor(full), name: path.basename(full) || full, path: full, online: true });
+    this.state.roots.push({ id: newId(), name: path.basename(full) || full, path: full, online: true });
     this.assignRoots();
     await this.save();
     return { added: true, message: '已添加文件夹，开始扫描' };
@@ -108,15 +130,17 @@ class Library {
   }
   async removeRoot(id) {
     if (this.scanning) throw new Error('请等待扫描结束后再移除文件夹');
-    this.state.roots = this.state.roots.filter(root => root.id !== id);
-    this.state.videos = this.state.videos.filter(video => this.state.roots.some(root => inside(root.path, video.path)));
-    for (const video of this.state.videos) {
-      const root = this.state.roots.find(root => inside(root.path, video.path));
-      video.rootId = root.id;
-      video.folder = path.relative(root.path, path.dirname(video.path)) || root.name;
-    }
+    if (!this.state.roots.some(root => root.id === id)) return;
+    await this.store.captureHistory(() => this.state, true);
+    if (this.scanning) throw new Error('请等待扫描结束后再移除文件夹');
+    const current = this.state;
+    const roots = current.roots.filter(root => root.id !== id);
+    const videos = current.videos.filter(video => roots.some(root => inside(root.path, video.path)));
+    this.state = { ...current, roots, videos };
+    this.assignRoots();
     this.reindex();
-    await this.save();
+    try { await this.save(); }
+    catch (error) { this.state = current; this.reindex(); throw error; }
   }
   async scan() {
     if (this.scanning) return;
@@ -162,11 +186,14 @@ class Library {
               let key = unchanged ? atPath.contentKey : undefined;
               if (!key) {
                 try { key = await contentKey(full, stat); }
-                catch { if (this.status.errors.length < 20) this.status.errors.push(`暂未建立内容指纹：${full}`); }
+                catch {
+                  incomplete.push(full);
+                  if (this.status.errors.length < 20) this.status.errors.push(`暂未建立内容指纹：${full}`);
+                }
               }
               // A different file reusing an old filename must not inherit its user data.
               const previous = atPath && (!atPath.contentKey || atPath.contentKey === key || unchanged) ? atPath : undefined;
-              const id = previous?.id || crypto.randomBytes(16).toString('hex');
+              const id = previous?.id || newId();
               if (found.has(id)) continue;
               const fingerprint = previous && previous.size === stat.size && previous.modified === stat.mtimeMs ? previous.fingerprint : idFor(`${full}|${stat.size}|${stat.mtimeMs}`);
               const entry = {
@@ -189,9 +216,20 @@ class Library {
           }
         }
       }
-      // Match only unique signatures after traversal; copies and partial scans are ambiguous.
-      if (!this.cancelled && !incomplete.length) for (const [previous, entry] of uniqueMoves(old, found)) {
+      // A partial traversal can suggest a move but cannot prove the source
+      // disappeared. Remember that exact pair for the next complete scan.
+      const pendingSources = new Set();
+      for (const entry of found.values()) delete entry.pendingMoveFrom;
+      for (const [previous, entry] of uniqueMoves(old, found)) {
         const provisionalId = entry.id;
+        if (old.get(provisionalId)?.pendingMoveFrom && this.scanEdits.has(provisionalId)) continue;
+        if (this.cancelled || incomplete.length) {
+          if (!hasUserData(this.byId.get(provisionalId)) && !this.scanEdits.has(provisionalId)) {
+            entry.pendingMoveFrom = previous.id;
+            pendingSources.add(previous.id);
+          }
+          continue;
+        }
         const edits = { ...this.scanEdits.get(previous.id), ...this.scanEdits.get(provisionalId) };
         const location = { path: entry.path, folder: entry.folder, rootId: entry.rootId, name: entry.name, extension: entry.extension, modified: entry.modified, online: true };
         Object.assign(entry, previous, location, edits);
@@ -200,8 +238,9 @@ class Library {
       }
       // Unmatched records stay offline so later moves/reconnections can recover metadata.
       for (const [id, video] of old) {
-        const hasUserData = video.favorite || video.tags?.length || video.position || video.watched || video.lastPlayed;
-        if (!found.has(id) && (hasUserData || this.cancelled || incomplete.some(folder => inside(folder, video.path)))) {
+        if (found.has(id)) continue;
+        const latest = this.byId.get(id) || video;
+        if (hasUserData(latest) || pendingSources.has(id) || this.cancelled || incomplete.some(folder => inside(folder, video.path))) {
           found.set(id, { ...video, online: this.cancelled ? video.online : false });
         }
       }
@@ -239,12 +278,13 @@ class Library {
     const previous = await this.store.readHistory();
     await this.store.captureHistory(() => this.state, true);
     const current = this.state;
-    this.state = previous.state; this.reindex();
+    this.state = previous.state; this.repairRootIds(); this.reindex();
     try { await this.save(); } catch (error) { this.state = current; this.reindex(); throw error; }
     this.notify('library-changed');
   }
   async verifiedPath(id) {
     const video = this.get(id);
+    if (video.online === false) throw new Error('视频已离线，请重新扫描或定位来源文件夹');
     const full = await fs.realpath(video.path);
     if (!this.state.roots.some(root => inside(root.path, full)) || !EXTENSIONS.has(path.extname(full).toLowerCase())) throw new Error('视频不在已添加的文件夹中');
     return full;
@@ -256,11 +296,40 @@ class Library {
     if (Number.isFinite(changes.position) && changes.position >= 0) patch.position = changes.position;
     if (typeof changes.watched === 'boolean') patch.watched = changes.watched;
     if (changes.played === true) patch.lastPlayed = Date.now();
+    if (!('favorite' in patch || 'tags' in patch)) {
+      if (this.scanning) this.scanEdits.set(id, { ...this.scanEdits.get(id), ...patch });
+      return this.patch(id, patch);
+    }
+    // Serialize explicit edits for one video. Progress and media probes can
+    // still update other fields while the journal is being synced.
+    const pending = this.pendingEdits.get(id);
+    const commit = () => this.commitEdit(id, patch);
+    const task = pending ? pending.then(commit, commit) : commit();
+    this.pendingEdits.set(id, task);
+    try { return await task; }
+    finally { if (this.pendingEdits.get(id) === task) this.pendingEdits.delete(id); }
+  }
+  async commitEdit(id, patch) {
+    const video = this.get(id);
+    const before = { favorite: video.favorite, tags: video.tags };
     if (this.scanning) this.scanEdits.set(id, { ...this.scanEdits.get(id), ...patch });
-    const video = this.patch(id, patch);
-    // User edits are durable before acknowledging; periodic position writes coalesce.
-    if ('favorite' in patch || 'tags' in patch) await this.flush();
-    return video;
+    this.patch(id, patch, false);
+    try { await this.flush(); }
+    catch (error) {
+      const latest = this.byId.get(id);
+      if (latest) {
+        const rollback = {};
+        for (const field of ['favorite', 'tags']) {
+          if (field in patch && latest[field] === patch[field]) rollback[field] = before[field];
+        }
+        if (this.scanning) this.scanEdits.set(id, { ...this.scanEdits.get(id), ...rollback });
+        // Replace the failed batch requeued by Store without reverting progress.
+        this.patch(id, rollback, false);
+      }
+      throw error;
+    }
+    this.notify('video-changed', { id, changes: patch });
+    return this.byId.get(id) || video;
   }
 }
 module.exports = { Library, inside, idFor, EXTENSIONS };

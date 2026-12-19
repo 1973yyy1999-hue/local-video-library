@@ -23,3 +23,13 @@ test('direct substring searches do not construct the fuzzy index', () => {
   assert.deepEqual(searchVideos(records, 'JAVASCRIPT', NoFuse).map(item => item.id), ['b']);
   assert.deepEqual(searchVideos(records, '旅行 风景', NoFuse).map(item => item.id), ['a']);
 });
+
+test('an exact hit elsewhere does not suppress typo fallback in favorites', { skip: !Fuse }, () => {
+  const { createSearcher } = require('../src/search.js');
+  const search = createSearcher([
+    { ...records[0], name: 'Javscript' },
+    { ...records[1], favorite: true }
+  ], Fuse);
+  assert.deepEqual(search('Javscript', video => video.favorite).map(v => v.id), ['b']);
+  assert.deepEqual(search('Javscript').map(v => v.id), ['a']);
+});

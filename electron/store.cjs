@@ -25,14 +25,19 @@ class Store {
     };
     try { data = parse(await fs.readFile(this.file, 'utf8')); }
     catch (error) {
-      if (error.code === 'ENOENT') data = { version: 1, roots: [], videos: [] };
+      const missing = error.code === 'ENOENT';
+      try { data = parse(await fs.readFile(`${this.file}.bak`, 'utf8')); }
+      catch (backupError) {
+        if (!missing || backupError.code !== 'ENOENT') {
+          throw new Error(`无法读取视频索引，原文件已保留：${missing ? backupError.message : error.message}`);
+        }
+      }
+      if (!data) data = { version: 1, roots: [], videos: [] };
       else {
-        try { data = parse(await fs.readFile(`${this.file}.bak`, 'utf8')); }
-        catch { throw new Error(`无法读取视频索引，原文件已保留：${error.message}`); }
-        const damaged = `${this.file}.damaged-${Date.now()}`;
-        await fs.rename(this.file, damaged);
+        if (!missing) await fs.rename(this.file, `${this.file}.damaged-${Date.now()}`);
         await fs.copyFile(`${this.file}.bak`, this.file);
-        recovery = '索引异常，已从备份恢复；损坏文件已保留。请重新扫描以补全最近新增的视频。';
+        recovery = missing ? '主索引缺失，已从备份恢复。请重新扫描以补全最近新增的视频。'
+          : '索引异常，已从备份恢复；损坏文件已保留。请重新扫描以补全最近新增的视频。';
       }
     }
     this.sequence = Number.isSafeInteger(data.journalSequence) ? data.journalSequence : 0;

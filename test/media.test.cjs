@@ -93,3 +93,40 @@ test('five transient attempts stop automatic retries without declaring the file 
   await assert.rejects(media.asset(video.id, 'thumb')); assert.equal(calls, 5);
   await assert.rejects(media.retry(video.id)); assert.equal(calls, 6); assert.equal(video.mediaFailures.thumb.attempts, 1);
 });
+
+test('manual retry replaces nonempty broken covers and defers preview regeneration until hover', async t => {
+  const { video, media } = await fixture(t);
+  const cover = media.cachedPath(video, 'thumb'), preview = media.cachedPath(video, 'preview');
+  for (const file of [cover, preview]) {
+    await fs.writeFile(file, 'broken');
+    await media.cache.add(file);
+  }
+  video.mediaFingerprint = video.fingerprint;
+  video.duration = 50;
+  let encodes = 0;
+  media.run = async (_binary, args) => {
+    encodes++;
+    await fs.writeFile(args.at(-1), 'decoded');
+  };
+  await media.retry(video.id);
+  assert.equal(encodes, 1);
+  assert.equal(await fs.readFile(cover, 'utf8'), 'decoded');
+  await assert.rejects(fs.stat(preview), { code: 'ENOENT' });
+  assert.equal(media.cache.total, 7);
+  await media.asset(video.id, 'preview');
+  assert.equal(encodes, 2);
+  assert.equal(media.cache.total, 14);
+});
+
+test('unavailable cache and offline video never trigger encoding or consume retries', async t => {
+  const { video, media } = await fixture(t);
+  media.run = () => assert.fail('must not encode');
+  media.cache.unavailable = true;
+  await assert.rejects(media.asset(video.id, 'thumb'), /缓存位置不可用/);
+  assert.equal(video.mediaFailures, undefined);
+  media.cache.unavailable = false;
+  video.online = false;
+  await assert.rejects(media.retry(video.id), /文件离线/);
+  await assert.rejects(media.asset(video.id, 'preview'), /文件离线/);
+  assert.equal(video.mediaFailures, undefined);
+});

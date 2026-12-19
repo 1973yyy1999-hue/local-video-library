@@ -27,6 +27,10 @@ async function contentKey(file, expected) {
   } finally { await handle.close(); }
 }
 
+function hasUserData(video) {
+  return !!(video.favorite || video.tags?.length || video.position || video.watched || video.lastPlayed);
+}
+
 function uniqueMoves(oldRecords, found) {
   const group = records => {
     const groups = new Map();
@@ -40,12 +44,19 @@ function uniqueMoves(oldRecords, found) {
   const old = group(oldRecords.values()), next = group(found.values()), pairs = [];
   for (const [key, before] of old) {
     const after = next.get(key);
-    if (before.length !== 1 || after?.length !== 1) continue;
-    const existing = oldRecords.get(after[0].id);
-    if (found.has(before[0].id) || existing && (existing.contentKey || existing.favorite || existing.tags?.length || existing.position || existing.watched || existing.lastPlayed)) continue;
-    pairs.push([before[0], after[0]]);
+    if (after?.length !== 1) continue;
+    const entry = after[0], existing = oldRecords.get(entry.id);
+    // Only a specifically linked, unedited provisional record can be folded
+    // into its original. Two independently indexed copies stay ambiguous.
+    if (before.length === 2 && existing?.pendingMoveFrom && !hasUserData(existing) && !hasUserData(entry)) {
+      const source = before.find(video => video.id === existing.pendingMoveFrom && video.id !== entry.id);
+      if (source && !found.has(source.id)) pairs.push([source, entry]);
+      continue;
+    }
+    if (before.length !== 1 || found.has(before[0].id) || existing && (existing.contentKey || hasUserData(existing))) continue;
+    pairs.push([before[0], entry]);
   }
   return pairs;
 }
 
-module.exports = { contentKey, uniqueMoves, SAMPLE_BYTES };
+module.exports = { contentKey, uniqueMoves, hasUserData, SAMPLE_BYTES };

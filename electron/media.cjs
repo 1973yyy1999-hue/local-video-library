@@ -69,9 +69,10 @@ class Media {
   }
   async asset(id, kind, retry = false) {
     if (!['thumb', 'preview'].includes(kind)) throw new Error('无效的预览类型');
+    this.cache.requireAvailable();
     const video = this.library.get(id), target = this.cachedPath(video, kind);
-    if (await this.cache.hit(target)) return target;
     if (video.online === false) throw new Error('文件离线');
+    if (!retry && await this.cache.hit(target)) return target;
     const failure = video.mediaFailures?.[kind];
     if (!retry && failure?.fingerprint === video.fingerprint && (failure.permanent || failure.manualRetry || failure.attempts >= 5 || failure.retryAt > Date.now())) throw new Error(failure.message);
     if (this.paused) throw Object.assign(new Error('正在播放，后台预览已暂停'), { cancelled: true });
@@ -95,12 +96,19 @@ class Media {
         await this.run(this.ffmpeg, args, kind === 'preview' ? 60000 : 30000);
         check();
         if (!(await fs.stat(temp)).size) throw new Error('没有生成有效的预览');
-        await this.withCache(async () => { await fs.rename(temp, target); this.reserved -= 20 * MB; reserved = false; await this.cache.add(target); await this.cache.trim(this.reserved); });
+        await this.withCache(async () => {
+          await fs.rename(temp, target);
+          this.reserved -= 20 * MB;
+          reserved = false;
+          await this.cache.add(target, this.reserved);
+        });
         if (video.mediaFailures?.[kind]) { const failures = { ...video.mediaFailures }; delete failures[kind]; this.library.patch(id, { mediaFailures: failures }); }
         return target;
       } catch (error) {
         await fs.unlink(temp).catch(() => {});
         if (!error.cancelled && !this.paused && epoch === this.epoch) {
+          await this.cache.checkDirectory();
+          this.cache.requireAvailable();
           const attempts = failure?.fingerprint === video.fingerprint ? (failure.attempts || 0) + 1 : 1;
           const manualRetry = attempts >= 5;
           const retryAt = error.permanent || manualRetry ? 0 : Date.now() + Math.min(300000, 30000 * 2 ** Math.min(attempts - 1, 4));
@@ -112,7 +120,16 @@ class Media {
     }, kind === 'preview');
   }
   async retry(id) {
-    const video = this.library.get(id); this.library.patch(id, { mediaFailures: {} });
+    const video = this.library.get(id);
+    if (video.online === false) throw new Error('文件离线');
+    if (this.paused) throw new Error('请先关闭播放器');
+    // A non-empty file may still fail to decode. Regenerate the cover now
+    // and let the next hover request the preview to avoid unnecessary seeks.
+    await this.withCache(async () => {
+      await this.cache.remove(this.cachedPath(video, 'preview'));
+      await this.cache.remove(this.cachedPath(video, 'thumb'));
+    });
+    this.library.patch(id, { mediaFailures: {} });
     return this.asset(video.id, 'thumb', true);
   }
   async resetFailures() {
@@ -120,5 +137,6 @@ class Media {
     await this.library.flush();
   }
   stop() { this.stopped = true; this.cancelQueued(); for (const child of this.children) child.kill(); }
+  resume() { this.stopped = false; this.drain(); }
 }
 module.exports = { Media };

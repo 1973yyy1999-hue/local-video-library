@@ -61,4 +61,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" release/* --title "影库 $RELEASE_TAG" --notes-file docs/releases/v1.1.0.md
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          test "$RELEASE_TAG" = "v$VERSION"
+          NOTES="docs/releases/$RELEASE_TAG.md"
+          test -s "$NOTES"
+          gh release create "$RELEASE_TAG" release/* --verify-tag --title "影库 $RELEASE_TAG" --notes-file "$NOTES"

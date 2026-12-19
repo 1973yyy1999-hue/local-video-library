@@ -12,7 +12,7 @@ const path = require('node:path');
     await expect(page).toHaveTitle('影库');
     await expect(page.locator('#sidebar-toggle')).toBeVisible();
     const settings = await page.evaluate(() => window.libraryAPI.settings());
-    expect(settings.version).toBe('1.1.0');
+    expect(settings.version).toBe(require('../package.json').version);
     const dataPath = await application.evaluate(({ app }) => app.getPath('userData'));
     const dataName = path.basename(dataPath);
     expect(dataName).toBe('local-video-library');

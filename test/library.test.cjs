@@ -233,3 +233,184 @@ test('relocation rejects equal-size files with a different sampled fingerprint',
   await fs.writeFile(path.join(wrong, '教程.mkv'), 'xxxxxx');
   await assert.rejects(library.inspectRelocation(library.state.roots[0].id, wrong), /内容不匹配/);
 });
+
+test('reusing the old path after relocation creates a separate source and removal can be undone', async t => {
+  const { library, root } = await fixture(t);
+  await library.scan();
+  const original = library.state.roots[0].id, moved = root + '-moved';
+  await fs.rename(root, moved);
+  await library.relocateRoot(original, moved);
+  await fs.mkdir(root);
+  const file = path.join(root, 'new.mp4');
+  await fs.writeFile(file, 'new');
+  await library.addRoot(root);
+  await library.scan();
+  const added = library.state.roots[1].id;
+  assert.notEqual(added, original);
+  const clip = library.state.videos.find(video => video.rootId === added);
+  await library.update(clip.id, { favorite: true });
+  await library.removeRoot(added);
+  assert.deepEqual(library.state.roots.map(item => item.id), [original]);
+  assert.equal(library.state.videos.length, 2);
+  assert.equal(await fs.readFile(file, 'utf8'), 'new');
+  await library.restoreHistory();
+  assert.equal(library.get(clip.id).favorite, true);
+  assert.equal(library.state.roots.length, 2);
+});
+
+test('duplicate legacy root IDs are backed up, repaired by path and stay unique on restore', async t => {
+  const { library, temp } = await fixture(t);
+  const second = path.join(temp, 'second');
+  await fs.mkdir(second);
+  await fs.writeFile(path.join(second, 'second.mp4'), 'second');
+  await library.addRoot(second);
+  await library.scan();
+  const clip = library.state.videos.find(video => video.name === 'second');
+  await library.update(clip.id, { tags: ['keep'] });
+  clip.rootId = library.state.roots[1].id = library.state.roots[0].id;
+  await library.save();
+  const repaired = new Library(library.directory);
+  await repaired.load();
+  const old = await repaired.store.readHistory();
+  assert.equal(old.state.roots[0].id, old.state.roots[1].id);
+  const ids = repaired.state.roots.map(root => root.id);
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal(repaired.get(clip.id).rootId, ids[1]);
+  assert.deepEqual(repaired.get(clip.id).tags, ['keep']);
+  const reopened = new Library(library.directory);
+  await reopened.load();
+  assert.deepEqual(reopened.state.roots.map(root => root.id), ids);
+  await reopened.restoreHistory();
+  assert.notEqual(reopened.state.roots[0].id, reopened.state.roots[1].id);
+  assert.equal(reopened.get(clip.id).rootId, reopened.state.roots[1].id);
+});
+
+test('marking a missing file during a scan retains its first user edit after restart', async t => {
+  const { library } = await fixture(t);
+  await library.scan();
+  const { id, path: file } = library.state.videos[0];
+  await fs.rename(file, file + '.out');
+  const scan = library.scan();
+  await library.update(id, { favorite: true, tags: ['new'] });
+  await scan;
+  const reopened = new Library(library.directory);
+  await reopened.load();
+  assert.equal(reopened.get(id).online, false);
+  assert.equal(reopened.get(id).favorite, true);
+  assert.deepEqual(reopened.get(id).tags, ['new']);
+});
+
+test('offline IDs cannot play the replacement file now occupying their path', async t => {
+  const { library } = await fixture(t);
+  await library.scan();
+  const { id, path: file } = library.state.videos[0];
+  await library.update(id, { favorite: true, position: 15 });
+  await fs.writeFile(file, 'replacement');
+  await library.scan();
+  await assert.rejects(library.verifiedPath(id), /离线/);
+  const next = library.state.videos.find(video => video.path === file && video.online);
+  assert.equal(await library.verifiedPath(next.id), file);
+  assert.equal(next.favorite, false);
+  assert.equal(next.position, 0);
+  assert.equal(library.get(id).position, 15);
+});
+
+async function interruptedMove(t) {
+  const { library, temp, root } = await fixture(t);
+  const drive = path.join(temp, 'drive');
+  await fs.mkdir(drive);
+  await library.addRoot(drive);
+  await library.scan();
+  const original = library.state.videos[0];
+  await library.update(original.id, { favorite: true });
+  const target = path.join(root, 'moved.mp4');
+  await fs.rename(original.path, target);
+  await fs.rename(drive, drive + '-offline');
+  await library.scan();
+  assert.equal(library.get(original.id).online, false);
+  const candidate = library.state.videos.find(video => video.name === 'moved');
+  assert.equal(candidate.favorite, false);
+  await fs.rename(drive + '-offline', drive);
+  return { library, original, candidate };
+}
+
+test('move deferred by an offline drive is resolved exactly once after reconnection and restart', async t => {
+  const { library, original, candidate } = await interruptedMove(t);
+  const reopened = new Library(library.directory);
+  await reopened.load();
+  await reopened.scan();
+  await reopened.scan();
+  assert.equal(reopened.state.videos.length, 2);
+  assert.equal(reopened.get(original.id).path, candidate.path);
+  assert.equal(reopened.get(original.id).favorite, true);
+  assert.equal(reopened.get(original.id).online, true);
+  assert.equal(reopened.byId.has(candidate.id), false);
+});
+
+test('a provisional match becomes an independent copy when both paths exist again', async t => {
+  const { library, original, candidate } = await interruptedMove(t);
+  await fs.copyFile(candidate.path, original.path);
+  await library.scan();
+  assert.equal(library.get(original.id).online, true);
+  assert.equal(library.get(candidate.id).favorite, false);
+  await fs.unlink(original.path);
+  await library.scan();
+  assert.equal(library.get(original.id).online, false);
+  assert.equal(library.get(candidate.id).favorite, false);
+});
+
+test('an independently edited provisional record is never merged into the old favorite', async t => {
+  const { library, original, candidate } = await interruptedMove(t);
+  await library.update(candidate.id, { tags: ['separate'] });
+  await library.scan();
+  assert.equal(library.get(original.id).online, false);
+  assert.equal(library.get(original.id).favorite, true);
+  assert.deepEqual(library.get(candidate.id).tags, ['separate']);
+  assert.equal(library.get(candidate.id).favorite, false);
+});
+
+test('missing main index restores its backup plus subsequent journal edits, or preserves a damaged backup', async t => {
+  const { library } = await fixture(t);
+  await library.scan();
+  const { id } = library.state.videos[0];
+  await library.update(id, { favorite: true });
+  await fs.unlink(library.file);
+  const reopened = new Library(library.directory);
+  await reopened.load();
+  assert.match(reopened.recovery, /备份恢复/);
+  assert.equal(reopened.get(id).favorite, true);
+  assert.equal(reopened.state.roots.length, 1);
+  assert.deepEqual(await fs.readFile(library.file), await fs.readFile(library.file + '.bak'));
+  await fs.unlink(library.file);
+  await fs.writeFile(library.file + '.bak', 'invalid');
+  await assert.rejects(new Library(library.directory).load(), /原文件已保留/);
+  assert.equal(await fs.readFile(library.file + '.bak', 'utf8'), 'invalid');
+});
+
+test('favorite and tag notifications wait for persistence, failed edits preserve concurrent progress', async t => {
+  const { library } = await fixture(t);
+  await library.scan();
+  const { id } = library.state.videos[0];
+  const changes = [];
+  library.notify = (name, data) => { if (name === 'video-changed') changes.push(data.changes); };
+  const first = library.update(id, { tags: ['kept'] });
+  assert.deepEqual(changes, []);
+  await first;
+  assert.deepEqual(changes, [{ tags: ['kept'] }]);
+
+  const journal = library.store.journal;
+  library.store.journal = library.directory; // A directory cannot be opened as an append-only file.
+  const failed = library.update(id, { favorite: true, tags: ['failed'] });
+  await library.update(id, { position: 43 });
+  await assert.rejects(failed);
+  library.store.journal = journal;
+  assert.deepEqual(changes, [{ tags: ['kept'] }, { position: 43 }]);
+  assert.equal(library.get(id).favorite, false);
+  assert.deepEqual(library.get(id).tags, ['kept']);
+  await library.flush();
+  const reopened = new Library(library.directory);
+  await reopened.load();
+  assert.equal(reopened.get(id).favorite, false);
+  assert.deepEqual(reopened.get(id).tags, ['kept']);
+  assert.equal(reopened.get(id).position, 43);
+});
