@@ -4,11 +4,11 @@
 
 ## 下载
 
-前往 **[Releases](https://github.com/1973yyy1999-hue/local-video-library/releases)**，下载 `Yingku-1.2.0-Windows-x64.zip`，完整解压，打开 **影库.exe**。仅提供免安装版，不需要安装或下载 Source code；不要单独移动 EXE。
+前往 **[Releases](https://github.com/1973yyy1999-hue/local-video-library/releases)**，下载 `Yingku-1.2.1-Windows-x64.zip`，完整解压，打开 **影库.exe**。仅提供免安装版，不需要安装或下载 Source code；不要单独移动 EXE。
 
 升级前退出旧版，将新版完整解压到独立目录。应用标识、索引格式和用户数据位置保持兼容。建议先复制整个数据目录作为备份。程序尚未使用商业代码签名。详见 [更新记录](CHANGELOG.md)。
 
-## 1.2.0 使用说明
+## 1.2.1 使用说明
 
 - **直达页码**。每页 60 部。多页时在列表或播放器底部点击页码，或输入目标页按 Enter。播放中选页会保存进度并关闭播放器，返回目标页，保留搜索、排序与筛选。
 - **白天与夜间**。点右上角切换主题，或跟随系统。侧栏可折叠，窗口变窄时自动收起，恢复宽窗后仍沿用手动偏好。启用系统减少动态效果时自动停用悬停预览。
@@ -56,4 +56,4 @@ npm run dist:win
 
 测试覆盖移动/改名、重复副本、离线恢复、指纹迁移、缓存持久化和淘汰、并发与限额、设置竞态、搜索、窗口菜单、全屏、小窗、侧栏状态与 Windows 打包。Windows runner 不代替 Win10 多机械盘、各种编码和老集显实测。
 
-详见 [1.2.0 升级说明](docs/releases/v1.2.0.md) 和 [1.1.0 技术审阅](docs/REVIEW-1.1.md)。项目代码 MIT；第三方组件分别遵循其许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+详见 [1.2.1 升级说明](docs/releases/v1.2.1.md) 和 [1.1.0 技术审阅](docs/REVIEW-1.1.md)。项目代码 MIT；第三方组件分别遵循其许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

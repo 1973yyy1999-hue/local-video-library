@@ -36,7 +36,7 @@ async function prepareLibrary(temp, data) {
   await library.flush();
 }
 
-test('grid and player share page numbers, filters and saved progress', async () => {
+test('grid and player share page numbers, filters and saved progress', async ({}, testInfo) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'lvl-pages-'));
   const data = path.join(temp, 'data');
   let application;
@@ -60,6 +60,9 @@ test('grid and player share page numbers, filters and saved progress', async () 
     await expect(titles).toHaveCount(1);
     await expect(titles).toHaveText('片段 121');
     await expect(pager.locator('#next-page')).toBeDisabled();
+    await expect.poll(() => pager.evaluate(nav =>
+      Math.abs(innerHeight - nav.getBoundingClientRect().bottom))).toBeLessThan(2);
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('windows-last-page.png') });
     const jump = pager.getByRole('spinbutton', { name: '跳转页码' });
     await jump.fill('1');
     await jump.press('Enter');
@@ -71,6 +74,7 @@ test('grid and player share page numbers, filters and saved progress', async () 
     const player = page.locator('#player');
     await expect(page.locator('#player-title')).toHaveText('片段 001');
     await expect.poll(() => player.evaluate(video => video.currentTime)).toBeGreaterThan(0);
+    await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('windows-player-pages.png') });
     // Keep playing so the page jump itself, not a separate pause, saves progress.
     await player.evaluate(video => { video.currentTime = 4; });
     await expect.poll(() => player.evaluate(video => !video.seeking && video.currentTime >= 4)).toBe(true);

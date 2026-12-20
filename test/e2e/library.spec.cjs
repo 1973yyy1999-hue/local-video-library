@@ -40,6 +40,7 @@ test('import, thumbnail, typo search, hover playback, tags, resume and persisten
     await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())).toBe(true);
     await page.locator('#window-maximize').click();
     await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized())).toBe(false);
+    await expect(page.locator('#empty-add .icon')).toHaveCSS('width', '19px');
     await page.locator('#empty-add').click();
     await expect(page.locator('.card')).toHaveCount(1);
     await expandSidebar(page);

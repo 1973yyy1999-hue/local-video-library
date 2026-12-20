@@ -1,6 +1,6 @@
 {
   "name": "local-video-library",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "影库 — Windows 本地视频整理器",
   "main": "electron/main.cjs",
   "author": "Local Video Library contributors",

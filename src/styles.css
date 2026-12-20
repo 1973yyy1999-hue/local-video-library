@@ -139,7 +139,7 @@ kbd { font: inherit; font-size: 12px; white-space: nowrap; }
   justify-content: center;
   color: var(--muted);
 }
-.empty img, .empty .icon { width: 76px; height: 76px; margin-bottom: 8px; }
+.empty > img, .empty > span > .icon { width: 76px; height: 76px; margin-bottom: 8px; }
 .empty h2 { color: var(--text); font-size: 24px; }
 .empty button { margin-top: 8px; }
 #grid {
@@ -250,8 +250,15 @@ kbd { font: inherit; font-size: 12px; white-space: nowrap; }
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+main:has(#pagination:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--bar));
+  padding-bottom: 0;
+}
+main:has(#pagination:not([hidden])) #grid { margin-bottom: 28px; }
 #pagination {
-  margin-top: 28px;
+  margin-top: auto;
   padding-block: 10px;
   position: sticky;
   bottom: 0;
