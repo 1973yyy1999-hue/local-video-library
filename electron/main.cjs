@@ -109,7 +109,7 @@ async function start() {
   const assets = new Map([
     'index.html', 'app.js', 'styles.css', 'theme.css', 'dialogs.css', 'search.js',
     'icons.js', 'format.js', 'icon.svg', 'visible-queue.js', 'menus.js', 'player.js',
-    'tag-editor.js', 'preferences.js', 'collection.js', 'cards.js'
+    'tag-editor.js', 'preferences.js', 'collection.js', 'cards.js', 'pagination.js'
   ].map(name => [`/${name}`, path.join(__dirname, '../src', name)]));
   assets.set('/', assets.get('/index.html')); assets.set('/fuse.mjs', require.resolve('fuse.js').replace(/\.cjs$/, '.mjs'));
   protocol.handle('app', async request => {

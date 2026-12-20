@@ -1,4 +1,7 @@
 const paths = {
+  sun: ['M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0', 'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19'],
+  moon: ['M21 14A9.5 9.5 0 0 1 10 3a9.1 9.1 0 1 0 11 11Z'],
+  down: ['M5 9l7 7 7-7'],
   sidebar: ['M3 4h18v16H3z', 'M9 4v16'],
   minus: ['M5 12h14'], maximize: ['M5 5h14v14H5z'], restore: ['M8 4h12v12M4 8h12v12H4z'],
   check: ['m5 12 4 4L19 6'], tag: ['M3 3h8l10 10-8 8L3 11Z', 'M7 7h.01'], copy: ['M8 8h12v13H8z', 'M4 16H2V2h13v2'],

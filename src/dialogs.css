@@ -1,0 +1,168 @@
+dialog, .context-menu {
+  border: 1px solid var(--divider);
+  border-radius: 18px;
+  background: var(--background);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  max-width: 95vw;
+  max-height: 94vh;
+}
+dialog { padding: 0; }
+dialog[open], .context-menu:popover-open { animation: appear 180ms ease-out; }
+@keyframes appear { from { opacity: .5; transform: translateY(4px); } }
+dialog::backdrop { background: #10162465; }
+.dialog-heading, .row, .actions, .setting, .player-actions, #tags-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dialog-heading, .setting { justify-content: space-between; }
+.dialog-heading { padding: 18px 22px; }
+.actions { justify-content: flex-end; }
+.confirm-dialog { padding: 25px; width: 465px; overflow-wrap: anywhere; }
+.confirm-dialog p, #tag-editor label { display: block; margin-top: 14px; line-height: 1.7; }
+.confirm-dialog .actions { margin-top: 22px; }
+#tag-value { margin-top: 8px; width: 100%; }
+#settings-dialog { width: 560px; overflow-y: auto; }
+#settings-dialog .dialog-heading { position: sticky; top: 0; background: var(--background); z-index: 1; }
+#settings-dialog nav { display: flex; margin: 0 22px 18px; flex-wrap: wrap; }
+#settings-dialog nav button { flex: 1; }
+#settings-dialog section {
+  margin: 0 22px;
+  padding: 4px 16px 15px;
+  background: var(--panel);
+  border: 1px solid var(--divider);
+  border-radius: 13px;
+}
+#settings-dialog h3 { margin: 14px 0 10px; }
+#settings-dialog p { margin: 11px 0 0; line-height: 1.65; font-size: 13px; }
+#settings-dialog .row, #restore-history { margin-top: 12px; }
+#settings-dialog .row { flex-wrap: wrap; }
+#settings-dialog footer { min-height: 60px; padding: 10px 22px; }
+#settings-status { font-size: 13px; color: var(--muted); margin-right: auto; }
+#cache-path { overflow-wrap: anywhere; }
+.setting { min-height: 54px; }
+.setting + .setting { border-top: 1px solid var(--divider); }
+.setting select { max-width: 58%; }
+input[role="switch"] {
+  appearance: none;
+  width: 40px;
+  height: 24px;
+  padding: 2px;
+  flex: none;
+  border: none;
+  background: var(--muted);
+  border-radius: 100px;
+  transition: background-color 150ms;
+}
+input[role="switch"]::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 160ms ease-out;
+}
+input[role="switch"]:checked { background: var(--accent); }
+input[role="switch"]:checked::before { transform: translateX(16px); background: var(--on-accent); }
+#player-dialog { width: min(1100px, 94vw); overflow: auto; }
+#player-dialog .dialog-heading > div { min-width: 0; }
+#player-title, #player-folder { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#player-title { font-size: 18px; }
+#player-folder { font-size: 12px; margin-top: 4px; }
+#player-stage { position: relative; background: #06070a; }
+#player {
+  display: block;
+  width: 100%;
+  height: clamp(180px, 54vh, 580px);
+  max-height: max(180px, 94vh - 320px);
+  object-fit: contain;
+}
+#exit-fullscreen {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  background: #181b21db;
+  color: white;
+  border-color: #ffffff46;
+  z-index: 2;
+}
+#player-stage:fullscreen, #player-stage:fullscreen video,
+.native-fullscreen #player-dialog, .native-fullscreen #player-stage, .native-fullscreen #player {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  max-width: none;
+  border: none;
+  border-radius: 0;
+}
+.native-fullscreen #player-dialog > :not(#player-stage, #toast, .context-menu),
+.native-fullscreen #window-bar { display: none; }
+#playback-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: #101720e8;
+  gap: 15px;
+  padding: 12px;
+}
+#playback-error p { color: #e6ebf5; }
+#codec-warning { color: var(--warning); background: var(--warning-bg); padding: 10px 22px; font-size: 13px; }
+.player-actions, #tags-form, #player-pages { padding: 12px 20px; font-size: 13px; flex-wrap: wrap; }
+.player-actions button:hover, .player-actions [aria-pressed="true"] { background-color: var(--hover); }
+#player-info { color: var(--muted); margin-left: auto; font-size: 12px; }
+#tags-form { border-top: 1px solid var(--divider); color: var(--muted); }
+#tags-form input { flex: 1; color: var(--text); }
+#player-pages { position: sticky; bottom: 0; background: var(--background); }
+.context-menu {
+  position: fixed;
+  inset: auto;
+  width: 266px;
+  margin: 0;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  backdrop-filter: blur(16px);
+  overflow: auto;
+}
+.context-menu button { width: 100%; justify-content: flex-start; border-radius: 8px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.context-menu button:enabled:is(:hover, :focus-visible) { background: var(--accent); color: var(--on-accent); outline: none; }
+.menu-separator { height: 1px; background: var(--divider); margin: 5px 8px; }
+#toast {
+  position: fixed;
+  inset: auto 0 24px;
+  margin: auto;
+  pointer-events: none;
+  width: fit-content;
+  max-width: 82vw;
+  overflow-wrap: anywhere;
+  padding: 12px 18px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--divider);
+  box-shadow: var(--shadow);
+  border-radius: 11px;
+  z-index: 30;
+  animation: appear 150ms ease-out;
+}
+#toast[data-kind="error"] { background: var(--warning-bg); color: var(--warning); }
+dialog #toast { position: sticky; bottom: 12px; margin: 0 auto 12px; max-width: 92%; }
+@media (prefers-reduced-transparency: reduce) {
+  #window-bar, .context-menu { backdrop-filter: none; background: var(--panel); }
+}
+@media (max-height: 700px) {
+  .dialog-heading, .player-actions, #tags-form, #player-pages { padding: 8px 14px; }
+  #player { max-height: max(140px, 94vh - 262px); }
+  #player-info { display: none; }
+}
+@media (max-width: 740px) {
+  .player-actions { gap: 3px; }
+  .player-actions button { font-size: 12px; padding-inline: 5px; }
+  #settings-dialog nav { margin: 0 10px 10px; }
+  #player-pages { position: static; }
+}
